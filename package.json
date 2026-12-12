@@ -1213,6 +1213,7 @@
 	},
 	"scripts": {
 		"build": "webpack --mode development",
+		"dev": "npm run build && bash scripts/dev.sh",
 		"watch": "webpack --watch --mode development",
 		"vscode:prepublish": "webpack --mode production",
 		"webpack": "webpack --mode development",

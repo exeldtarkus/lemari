@@ -20,6 +20,7 @@ webpack.config.js
 
 # agents
 AGENTS.md
+TODO.md
 plans/**
 
 # gh-pages + per-branch work folders (docs/<branch>/); keep only images used by package.json and walkthroughs

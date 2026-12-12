@@ -90,8 +90,19 @@ export function whereIsOpen(dir: string, projectUri: Uri): OpenWhere | undefined
     return findOpenWindow(readOtherWindows(dir, env.sessionId, now), uriKey(projectUri), currentWindowKey(), now);
 }
 
+let sharedDir: string | undefined;
+
+// the opened window only publishes itself once it activates (a WSL window takes a while), so the opener publishes it
+// right away; the entry expires like a crashed window's
+export function markOpening(uri: Uri, dir = sharedDir) {
+    if (dir) {
+        publishWindow(dir, `opening-${Date.now()}-${Math.random().toString(36).slice(2)}`, uriKey(uri), Date.now());
+    }
+}
+
 // dir: a folder shared by all profiles, e.g. the extension's globalStorageUri
 export function trackOpenWindow(dir: string): Disposable {
+    sharedDir = dir;
     const publish = () => publishWindow(dir, env.sessionId, currentWindowKey(), Date.now());
     publish();
     const timer = setInterval(publish, HEARTBEAT_MS);

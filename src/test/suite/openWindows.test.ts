@@ -2,8 +2,9 @@ import * as assert from "assert";
 import fs = require("fs");
 import os = require("os");
 import path = require("path");
-import { findOpenWindow, OpenWindow, publishWindow, readOtherWindows, STALE_MS, uriKey } from "../../core/openWindows";
+import { findOpenWindow, markOpening, OpenWindow, publishWindow, readOtherWindows, STALE_MS, uriKey } from "../../core/openWindows";
 import { Uri } from "vscode";
+import { buildProjectUri } from "../../utils/uri";
 
 suite("openWindows", () => {
     const now = 1_000_000;
@@ -63,7 +64,26 @@ suite("openWindows", () => {
         }
     });
 
+    // a new (WSL) window only publishes itself after it activates, which can take a while
+    test("a project being opened counts as open before its window starts", () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lemari-open-windows-"));
+        try {
+            markOpening(Uri.file("/home/me/a"), dir);
+            const others = readOtherWindows(dir, "opener", Date.now());
+            assert.strictEqual(findOpenWindow(others, uriKey(Uri.file("/home/me/a")), undefined, Date.now()), "other");
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test("missing shared folder means no other windows", () => {
         assert.deepStrictEqual(readOtherWindows(path.join(os.tmpdir(), "lemari-missing-" + Date.now()), "me", now), []);
+    });
+});
+
+suite("openWindows with real project paths", () => {
+    test("a WSL UNC project matches the window that has it open in WSL", () => {
+        const project = buildProjectUri("\\\\wsl.localhost\\Ubuntu\\home\\exel_tarkus\\ExelFiles\\repos\\auth-service");
+        assert.strictEqual(uriKey(project), "vscode-remote://wsl%2Bubuntu/home/exel_tarkus/ExelFiles/repos/auth-service");
     });
 });

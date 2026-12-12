@@ -38,7 +38,7 @@ import { registerWalkthrough } from "./commands/walkthrough";
 import { registerSideBarDecorations } from "./sidebar/decoration";
 import { ProjectNode } from "./sidebar/nodes";
 import { Project } from "./core/project";
-import { trackOpenWindow, whereIsOpen } from "./core/openWindows";
+import { markOpening, trackOpenWindow, whereIsOpen } from "./core/openWindows";
 import { ProjectManagerApiImpl } from "./api/apiImpl";
 import { repoNameFromUrl } from "./utils/gitClone";
 
@@ -118,6 +118,7 @@ export async function activate(context: vscode.ExtensionContext) {
             return;
         }
         // forceReuseWindow: "This Window" must win over `window.openFoldersInNewWindow: on`
+        markOpening(uri);
         vscode.commands.executeCommand("vscode.openFolder", uri, { forceProfile: profile , forceNewWindow: newWindow, forceReuseWindow: !newWindow } )
             .then(
                 () => ({}),  // done
@@ -126,6 +127,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("_lemari.openInNewWindow", (node) => {
         const uri = buildProjectUri(node.command.arguments[0]);
         const openInNewWindow = shouldOpenInNewWindow(true, CommandLocation.SideBar);
+        markOpening(uri);
         vscode.commands.executeCommand("vscode.openFolder", uri, { forceProfile: node.command.arguments[2] , forceNewWindow: openInNewWindow } )
             .then(
                 () => ({}),  // done
@@ -151,6 +153,7 @@ export async function activate(context: vscode.ExtensionContext) {
         if (!await canSwitchOnActiveWindow(CommandLocation.SideBar)) {
             return;
         }
+        markOpening(uri);
         vscode.commands.executeCommand("vscode.openFolder", uri, { forceProfile: node.command.arguments[2], forceNewWindow: false })
             .then(
                 () => ({}),  // done

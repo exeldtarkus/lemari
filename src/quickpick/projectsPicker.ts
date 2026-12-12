@@ -14,6 +14,7 @@ import { ProjectStorage } from "../storage/storage";
 import { PathUtils } from "../utils/path";
 import { isRemotePath } from "../utils/remote";
 import { buildProjectUri } from "../utils/uri";
+import { markOpening } from "../core/openWindows";
 import { getGitBranch } from "../utils/git";
 import { CommandLocation, ConfirmSwitchOnActiveWindowMode, OpenInCurrentWindowIfEmptyMode } from "../core/constants";
 
@@ -341,6 +342,7 @@ export async function openPickedProject(picked: Picked<Project>, forceNewWindow:
     const openInNewWindow = chosenNewWindow ?? shouldOpenInNewWindow(forceNewWindow || !!picked.button, calledFrom);
     const uri = buildProjectUri(picked.item.rootPath);
     // an explicit "This Window" must win over `window.openFoldersInNewWindow: on`
+    markOpening(uri);
     commands.executeCommand("vscode.openFolder", uri, { forceProfile: picked.item.profile, forceNewWindow: openInNewWindow, forceReuseWindow: chosenNewWindow === false })
         .then(
             () => ({}),  // done

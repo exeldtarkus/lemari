@@ -2,6 +2,7 @@
 # Rilis lewat GitHub Actions (.github/workflows/release.yml): pilih versi -> package.json -> commit + push -> tag vX.Y.Z -> push tag.
 # Workflow yang publish ke Open VSX + VS Code Marketplace (trusted publishing) dan membuat GitHub Release; script ini menunggu dan menampilkan hasilnya.
 # run: npm run deploy            (cadangan publish dari laptop dengan token: npm run deploy:token; CHECK_CMD=... untuk ganti pemeriksaan lokal)
+#      bash scripts/deploy-v2.sh --channel 0.2.0   -> pre-release / stable (dipakai release.yml)
 #      bash scripts/deploy-v2.sh --self-test
 set -euo pipefail
 
@@ -21,6 +22,17 @@ next_version() {
   esac
 }
 
+# kanal rilis: < 1.0.0 = pre-release; setelah 1.0 minor ganjil = pre-release, minor genap = stable; suffix (-beta) ditolak
+channel() {
+  [[ "$1" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "version '$1' is not X.Y.Z (no -beta suffix; use pre-release channel)" >&2; return 1; }
+  if (( BASH_REMATCH[1] < 1 || BASH_REMATCH[2] % 2 == 1 )); then echo pre-release; else echo stable; fi
+}
+
+if [[ "${1:-}" == --channel ]]; then
+  channel "${2:-}"
+  exit
+fi
+
 if [[ "${1:-}" == --self-test ]]; then
   check() { [[ "$1" == "$2" ]] && echo "ok   $3" || { echo "FAIL $3: got '$1', want '$2'"; exit 1; }; }
   check "$(next_version 1.1.0 patch)" 1.1.1 patch
@@ -32,6 +44,14 @@ if [[ "${1:-}" == --self-test ]]; then
   check "$(next_version 1.2 patch 2>/dev/null || echo error)" error "not X.Y.Z"
   check "$(next_version 1.2.3-beta patch 2>/dev/null || echo error)" error "pre-release refused"
   check "$(next_version 1.2.3 huge 2>/dev/null || echo error)" error "unknown bump"
+  check "$(channel 0.0.1)" pre-release "0.x pre-release"
+  check "$(channel 0.2.0)" pre-release "0.x even minor still pre-release"
+  check "$(channel 1.0.0)" stable "1.0 stable"
+  check "$(channel 1.1.0)" pre-release "odd minor pre-release"
+  check "$(channel 1.2.5)" stable "even minor stable"
+  check "$(channel 2.3.1)" pre-release "odd minor pre-release after 2.0"
+  check "$(channel 1.0.0-beta 2>/dev/null || echo error)" error "suffix refused"
+  check "$(channel 1.0 2>/dev/null || echo error)" error "channel not X.Y.Z"
   exit 0
 fi
 
@@ -51,6 +71,7 @@ git fetch -q origin main --tags
 current=$(node -p "require('./package.json').version")
 name=$(node -p "require('./package.json').name")
 publisher=$(node -p "require('./package.json').publisher")
+channel "$current" >/dev/null || die "package.json version $current is invalid."
 remote=$(git remote get-url origin)
 [[ "$remote" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]] || die "origin is not a GitHub repository: $remote"
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
@@ -58,10 +79,10 @@ released() { git ls-remote --exit-code --tags origin "refs/tags/v$1" >/dev/null 
 
 echo
 say "$publisher.$name, current version $current$(released "$current" && echo ' (already released)')"
-echo "  1) use current version  $current"
-echo "  2) patch                $(next_version "$current" patch)"
-echo "  3) minor                $(next_version "$current" minor)"
-echo "  4) major                $(next_version "$current" major)"
+echo "  1) use current version  $current ($(channel "$current"))"
+v=$(next_version "$current" patch); echo "  2) patch                $v ($(channel "$v"))"
+v=$(next_version "$current" minor); echo "  3) minor                $v ($(channel "$v"))"
+v=$(next_version "$current" major); echo "  4) major                $v ($(channel "$v"))"
 read -r -p "[deploy] Choose 1-4: " choice
 case "$choice" in
   1) version=$current bump= ;;
@@ -71,16 +92,23 @@ case "$choice" in
   *) die "Cancelled (no choice)." ;;
 esac
 [[ -n "$bump" ]] && version=$(next_version "$current" "$bump")
+kind=$(channel "$version")
 tag="v$version"
 released "$version" && die "$tag already exists on GitHub; choose a new version."
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "Tag $tag exists locally but not on GitHub; delete it (git tag -d $tag) or push it yourself."
 
 read -r -p "[deploy] Release summary for the tag (optional): " summary
+# pasang juga di VS Code lokal (scripts/install-local.js: dari WSL dipasang ke VS Code Windows)
+where_local="your local VS Code"
+[[ -n "${WSL_DISTRO_NAME:-}" ]] && where_local="VS Code on Windows"
+install_local=
+confirm "Install $version in $where_local too?" && install_local=1
 echo
 say "Plan:"
 [[ -n "$bump" ]] && say "  - package.json / package-lock.json $current -> $version, commit \"$version\", push main"
 say "  - checks ($CHECK_CMD)"
-say "  - tag $tag${summary:+ \"$tag: $summary\"}, push tag -> GitHub Actions publishes to Open VSX + creates the GitHub Release"
+say "  - tag $tag${summary:+ \"$tag: $summary\"}, push tag -> GitHub Actions publishes as $kind to Open VSX + VS Code Marketplace and creates the GitHub Release"
+[[ -n "$install_local" ]] && say "  - install $version in $where_local (npm run install:local)"
 confirm "Continue?" || die "Cancelled, nothing changed."
 
 say "Running checks ($CHECK_CMD)…"
@@ -96,6 +124,11 @@ fi
 git tag -a "$tag" -m "$tag${summary:+: $summary}"
 git push -q origin "$tag"
 say "Pushed $tag, workflow Release started: https://github.com/$repo/actions/workflows/release.yml"
+
+if [[ -n "$install_local" ]]; then
+  say "Installing $version in $where_local…"
+  node scripts/install-local.js || say "Local install failed (see above); the release itself keeps running on GitHub."
+fi
 
 # hasil workflow (API publik GitHub, tanpa token); Ctrl+C = berhenti menunggu, rilis tetap berjalan di GitHub
 say "Waiting for the workflow (Ctrl+C stops waiting, the release keeps running)…"

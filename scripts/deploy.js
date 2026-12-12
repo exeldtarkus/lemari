@@ -200,8 +200,8 @@ async function main() {
   log(`Memeriksa token untuk namespace '${namespace}'...`);
   try {
     run(`npx ovsx verify-pat ${namespace}`, token);
-  } catch {
-    fail('Token tidak valid untuk namespace ini. Jalankan ulang dengan: npm run deploy -- --new-token');
+  } catch (err) {
+    fail(`Token tidak valid untuk namespace ini (${err.message}). Jalankan ulang dengan: npm run deploy -- --new-token`);
   }
 
   run('npm test');

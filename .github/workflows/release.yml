@@ -3,6 +3,7 @@
 # Trusted publisher yang didaftarkan (GitHub, exeldtarkus / lemari, workflow filename: release.yml):
 #   - Open VSX: open-vsx.org -> Settings -> Trusted Publishers -> extension lemari (environment kosong atau production)
 #   - VS Code Marketplace: marketplace.visualstudio.com/manage -> publisher exeltarkus -> Trusted Publishing (environment production)
+# Kanal dari `scripts/deploy-v2.sh --channel`: < 1.0.0 atau minor ganjil = pre-release, minor genap = stable; versi bersuffix ditolak.
 # Aman dijalankan ulang: versi yang sudah ada di Open VSX / release yang sudah ada dilewati.
 name: Release
 
@@ -58,20 +59,26 @@ jobs:
             echo "::error::Tag $TAG does not match package.json version $version"
             exit 1
           fi
+          channel=$(bash scripts/deploy-v2.sh --channel "$version") || { echo "::error::Version $version is not X.Y.Z"; exit 1; }
+          echo "Channel: $channel"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "publisher=$publisher" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "vsix=$name-$version.vsix" >> "$GITHUB_OUTPUT"
+          if [ "$channel" = pre-release ]; then
+            echo "pre=--pre-release" >> "$GITHUB_OUTPUT"
+            echo "ghpre=--prerelease" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Package
-        run: npm run package
+        run: npm run package -- ${{ steps.meta.outputs.pre }}
 
       # bila Marketplace menolak, Open VSX + GitHub Release tetap jalan (upload .vsix manual dari Release)
       - name: Publish to VS Code Marketplace (trusted publishing)
         continue-on-error: true
         env:
           VSIX: ${{ steps.meta.outputs.vsix }}
-        run: npx --yes @vscode/vsce@4.1.0 publish -i "$VSIX" --oidc
+        run: npx --yes @vscode/vsce@4.1.0 publish -i "$VSIX" --oidc ${{ steps.meta.outputs.pre }}
 
       - name: Publish to Open VSX (trusted publishing)
         env:
@@ -84,7 +91,7 @@ jobs:
           if [ "$status" = 200 ]; then
             echo "Open VSX already has $PUBLISHER.$NAME $VERSION, skipping publish"
           else
-            npx --yes ovsx@1.3.0 publish "$VSIX" --trusted-publishing
+            npx --yes ovsx@1.3.0 publish "$VSIX" --trusted-publishing ${{ steps.meta.outputs.pre }}
           fi
 
       # paling akhir: rilis GitHub dibuat setelah publish ke marketplace
@@ -120,4 +127,4 @@ jobs:
             echo "ext install $PUBLISHER.$NAME"
             echo '```'
           } > release-notes.md
-          gh release create "$TAG" "$VSIX" --title "$TAG" --notes-file release-notes.md
+          gh release create "$TAG" "$VSIX" --title "$TAG" --notes-file release-notes.md ${{ steps.meta.outputs.ghpre }}

@@ -2,12 +2,15 @@
 *  Licensed under the GPLv3 License. See License.md in the project root for license information.
 *--------------------------------------------------------------------------------------------*/
 
-import { Disposable, env, Memento, Uri, workspace } from "vscode";
+import fs = require("fs");
+import path = require("path");
+import { Disposable, env, Uri, workspace } from "vscode";
 
-// The extension API only sees this window's folder, so every window publishes its own in globalState
-// (shared and synced across windows). A heartbeat keeps entries fresh; entries of crashed windows go stale.
+// The extension API only sees this window's folder, so every window publishes its own as one file in a shared folder.
+// globalState is not used: it is separate per VS Code profile, and windows with other profiles must see each other.
+// A heartbeat keeps the files fresh; files of crashed windows go stale.
 // shortcut: a crashed window counts as open for up to STALE_MS; a false hit only opens a new window instead of asking.
-const KEY_PREFIX = "openWindow.";
+// shortcut: windows whose extension host runs remotely (WSL/SSH) use another disk and are not seen from local windows.
 const HEARTBEAT_MS = 60_000;
 export const STALE_MS = 150_000;
 
@@ -18,8 +21,9 @@ export interface OpenWindow {
 
 export type OpenWhere = "this" | "other";
 
+// the authority (e.g. `wsl+Ubuntu`) is case-insensitive
 export function uriKey(uri: Uri): string {
-    return uri.toString().replace(/\/+$/, "");
+    return uri.with({ authority: uri.authority.toLowerCase() }).toString().replace(/\/+$/, "");
 }
 
 export function findOpenWindow(others: OpenWindow[], target: string, self: string | undefined, now: number): OpenWhere | undefined {
@@ -29,35 +33,66 @@ export function findOpenWindow(others: OpenWindow[], target: string, self: strin
     return others.some(w => w.uri === target && now - w.at < STALE_MS) ? "other" : undefined;
 }
 
+const windowFile = (dir: string, id: string) => path.join(dir, `${id}.json`);
+
+export function publishWindow(dir: string, id: string, uri: string | undefined, now: number) {
+    try {
+        if (uri) {
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(windowFile(dir, id), JSON.stringify({ uri, at: now }));
+        } else {
+            fs.rmSync(windowFile(dir, id), { force: true });
+        }
+    } catch (error) {
+        console.error("publishWindow - EXCEPTION CAUGHT | could not write " + windowFile(dir, id), error);
+    }
+}
+
+// other windows' entries; stale files are removed on the way
+export function readOtherWindows(dir: string, id: string, now: number): OpenWindow[] {
+    let files: string[];
+    try {
+        files = fs.readdirSync(dir).filter(f => f.endsWith(".json") && f !== `${id}.json`);
+    } catch (error) {
+        if (error.code !== "ENOENT") {
+            console.error("readOtherWindows - EXCEPTION CAUGHT | could not list " + dir, error);
+        }
+        return [];
+    }
+    const windows: OpenWindow[] = [];
+    for (const f of files) {
+        const file = path.join(dir, f);
+        try {
+            const w = JSON.parse(fs.readFileSync(file, "utf8")) as OpenWindow;
+            if (now - w.at >= STALE_MS) {
+                fs.rmSync(file, { force: true });
+            } else {
+                windows.push(w);
+            }
+        } catch (error) {
+            // another window may be deleting or rewriting it right now
+            if (error.code !== "ENOENT") {
+                console.error("readOtherWindows - EXCEPTION CAUGHT | could not read " + file, error);
+            }
+        }
+    }
+    return windows;
+}
+
 function currentWindowKey(): string | undefined {
     const file = workspace.workspaceFile;
     const uri = file && file.scheme !== "untitled" ? file : workspace.workspaceFolders?.[0]?.uri;
     return uri ? uriKey(uri) : undefined;
 }
 
-const ownKey = () => KEY_PREFIX + env.sessionId;
-
-function otherWindowKeys(state: Memento): string[] {
-    return state.keys().filter(k => k.startsWith(KEY_PREFIX) && k !== ownKey());
+export function whereIsOpen(dir: string, projectUri: Uri): OpenWhere | undefined {
+    const now = Date.now();
+    return findOpenWindow(readOtherWindows(dir, env.sessionId, now), uriKey(projectUri), currentWindowKey(), now);
 }
 
-export function whereIsOpen(state: Memento, projectUri: Uri): OpenWhere | undefined {
-    const others = otherWindowKeys(state).map(k => state.get<OpenWindow>(k)).filter(w => !!w);
-    return findOpenWindow(others, uriKey(projectUri), currentWindowKey(), Date.now());
-}
-
-export function trackOpenWindow(state: Memento): Disposable {
-    const publish = () => {
-        const now = Date.now();
-        for (const k of otherWindowKeys(state)) {
-            const w = state.get<OpenWindow>(k);
-            if (!w || now - w.at >= STALE_MS) {
-                state.update(k, undefined);
-            }
-        }
-        const uri = currentWindowKey();
-        state.update(ownKey(), uri ? { uri, at: now } : undefined);
-    };
+// dir: a folder shared by all profiles, e.g. the extension's globalStorageUri
+export function trackOpenWindow(dir: string): Disposable {
+    const publish = () => publishWindow(dir, env.sessionId, currentWindowKey(), Date.now());
     publish();
     const timer = setInterval(publish, HEARTBEAT_MS);
     const folders = workspace.onDidChangeWorkspaceFolders(publish);
@@ -65,7 +100,7 @@ export function trackOpenWindow(state: Memento): Disposable {
         dispose: () => {
             clearInterval(timer);
             folders.dispose();
-            state.update(ownKey(), undefined);
+            publishWindow(dir, env.sessionId, undefined, Date.now());
         }
     };
 }

@@ -71,12 +71,14 @@ export async function activate(context: vscode.ExtensionContext) {
 
     registerWhatsNew();
     allowWslUncHosts();
-    context.subscriptions.push(trackOpenWindow(context.globalState));
+    // globalStorageUri is one folder for all profiles (globalState is per profile)
+    const openWindowsDir = path.join(context.globalStorageUri.fsPath, "open-windows");
+    context.subscriptions.push(trackOpenWindow(openWindowsDir));
 
     // already open: no "where to open" question; this window just says so, another window gets focused
     // (`vscode.openFolder` focuses the window that already has the folder)
     function revealIfOpen(uri: vscode.Uri, projectName: string, profile: string): boolean {
-        const where = whereIsOpen(context.globalState, uri);
+        const where = whereIsOpen(openWindowsDir, uri);
         if (where === "this") {
             vscode.window.showInformationMessage(l10n.t("\"{0}\" is already open in this window.", projectName));
         } else if (where === "other") {

@@ -1,5 +1,8 @@
 import * as assert from "assert";
-import { findOpenWindow, OpenWindow, STALE_MS, uriKey } from "../../core/openWindows";
+import fs = require("fs");
+import os = require("os");
+import path = require("path");
+import { findOpenWindow, OpenWindow, publishWindow, readOtherWindows, STALE_MS, uriKey } from "../../core/openWindows";
 import { Uri } from "vscode";
 
 suite("openWindows", () => {
@@ -26,5 +29,41 @@ suite("openWindows", () => {
 
     test("uriKey ignores a trailing slash", () => {
         assert.strictEqual(uriKey(Uri.parse("file:///home/me/a/")), uriKey(Uri.file("/home/me/a")));
+    });
+
+    test("uriKey ignores the case of the WSL distro", () => {
+        const fromProject = Uri.from({ scheme: "vscode-remote", authority: "wsl+Ubuntu", path: "/home/me/auth-service" });
+        const fromWindow = Uri.parse("vscode-remote://wsl%2Bubuntu/home/me/auth-service");
+        assert.strictEqual(uriKey(fromProject), uriKey(fromWindow));
+    });
+
+    // windows with different VS Code profiles do not share globalState, so they meet in a shared folder
+    test("a window sees what another window published in the shared folder", () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lemari-open-windows-"));
+        try {
+            publishWindow(dir, "window-a", a, now);
+            publishWindow(dir, "window-b", b, now);
+            assert.deepStrictEqual(readOtherWindows(dir, "window-b", now).map(w => w.uri), [a]);
+
+            publishWindow(dir, "window-a", undefined, now);
+            assert.deepStrictEqual(readOtherWindows(dir, "window-b", now), []);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test("stale window files are removed", () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lemari-open-windows-"));
+        try {
+            publishWindow(dir, "crashed", a, now - STALE_MS - 1);
+            assert.deepStrictEqual(readOtherWindows(dir, "me", now), []);
+            assert.deepStrictEqual(fs.readdirSync(dir), []);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test("missing shared folder means no other windows", () => {
+        assert.deepStrictEqual(readOtherWindows(path.join(os.tmpdir(), "lemari-missing-" + Date.now()), "me", now), []);
     });
 });

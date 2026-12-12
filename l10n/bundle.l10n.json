@@ -71,5 +71,13 @@
     "Only local or WSL folders can be Git base folders.": "Only local or WSL folders can be Git base folders.",
     "{0} is already a Git base folder.": "{0} is already a Git base folder.",
     "Added {0} to the Git base folders.": "Added {0} to the Git base folders.",
+    "Add a Git base folder first.": "Add a Git base folder first.",
+    "Git Clone": "Git Clone",
+    "Repository URL": "Repository URL",
+    "Type a repository URL": "Type a repository URL",
+    "Select the folder to clone into": "Select the folder to clone into",
+    "{0} already exists.": "{0} already exists.",
+    "Could not clone {0}.": "Could not clone {0}.",
+    "Cloned to {0}.": "Cloned to {0}.",
     "Type a name or part of a path": "Type a name or part of a path"
 }

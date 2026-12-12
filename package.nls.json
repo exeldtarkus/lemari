@@ -19,6 +19,7 @@
     "lemari.commands.refreshVSCodeProjects.title": "Lemari: Refresh VSCode Projects",
     "lemari.commands.refreshGitProjects.title": "Lemari: Refresh Git Projects",
     "lemari.commands.addGitBaseFolder.title": "Add Git Base Folder...",
+    "lemari.commands.gitClone.title": "Lemari: Git Clone...",
     "lemari.commands.refreshSVNProjects.title": "Lemari: Refresh SVN Projects",
     "lemari.commands.refreshAnyProjects.title": "Lemari: Refresh Any Projects",
     "lemari.commands.refreshMercurialProjects.title": "Lemari: Refresh Mercurial Projects",

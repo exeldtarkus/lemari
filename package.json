@@ -205,6 +205,11 @@
 				"icon": "$(new-folder)"
 			},
 			{
+				"command": "lemari.gitClone",
+				"title": "%lemari.commands.gitClone.title%",
+				"icon": "$(repo-clone)"
+			},
+			{
 				"command": "lemari.listGitProjects#sideBarGit",
 				"title": "%lemari.commands.listGitProjects#sideBarGit.title%",
 				"icon": "$(search)"
@@ -359,6 +364,10 @@
 		],
 		"menus": {
 			"commandPalette": [
+				{
+					"command": "lemari.gitClone",
+					"when": "lemari.hasGitBaseFolders"
+				},
 				{
 					"command": "_lemari.open",
 					"when": "false"
@@ -573,6 +582,11 @@
 					"command": "lemari.openSettings#sideBarVSCode",
 					"when": "view == lemariExplorerVSCode",
 					"group": "2_lemari"
+				},
+				{
+					"command": "lemari.gitClone",
+					"when": "view == lemariExplorerGit && lemari.hasGitBaseFolders",
+					"group": "navigation@8"
 				},
 				{
 					"command": "lemari.addGitBaseFolder",

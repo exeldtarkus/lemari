@@ -40,6 +40,7 @@ import { ProjectNode } from "./sidebar/nodes";
 import { Project } from "./core/project";
 import { trackOpenWindow, whereIsOpen } from "./core/openWindows";
 import { ProjectManagerApiImpl } from "./api/apiImpl";
+import { repoNameFromUrl } from "./utils/gitClone";
 
 let locators: Locators;
 
@@ -158,6 +159,8 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("lemari.saveProject", () => saveProject());
     vscode.commands.registerCommand("lemari.addFolderToFavorites", () => addFolderToFavorites());
     vscode.commands.registerCommand("lemari.addGitBaseFolder", () => addGitBaseFolder());
+    vscode.commands.registerCommand("lemari.gitClone", () => gitClone());
+    updateHasGitBaseFoldersContext();
     vscode.commands.registerCommand("lemari.refreshProjects", () => refreshProjects(true, true));
     locators.registerCommands();
     vscode.commands.registerCommand("lemari.editProjects", () => editProjects());
@@ -243,6 +246,10 @@ export async function activate(context: vscode.ExtensionContext) {
             cfg.affectsConfiguration("lemari.supportSymlinksOnBaseFolders")) {
             allowWslUncHosts();
             refreshProjects();
+        }
+
+        if (cfg.affectsConfiguration("lemari.git.baseFolders")) {
+            updateHasGitBaseFoldersContext();
         }
 
         if (cfg.affectsConfiguration("workbench.iconTheme")) {
@@ -645,6 +652,62 @@ export async function activate(context: vscode.ExtensionContext) {
         // the configuration listener rescans Git projects (and allows WSL hosts) once this is saved
         await config.update("git.baseFolders", [ ...folders, local.fsPath ], vscode.ConfigurationTarget.Global);
         vscode.window.showInformationMessage(l10n.t("Added {0} to the Git base folders.", local.fsPath));
+    }
+
+    // "Git Clone" is only offered once there is a Git base folder to clone into
+    function updateHasGitBaseFoldersContext() {
+        const baseFolders = vscode.workspace.getConfiguration("lemari").get<string[]>("git.baseFolders", []);
+        vscode.commands.executeCommand("setContext", "lemari.hasGitBaseFolders", baseFolders.length > 0);
+    }
+
+    // clones into one of the Git base folders, then rescans them so the repository shows up in the project list right away
+    async function gitClone() {
+        const baseFolders = vscode.workspace.getConfiguration("lemari").get<string[]>("git.baseFolders", []);
+        if (baseFolders.length === 0) {
+            vscode.window.showInformationMessage(l10n.t("Add a Git base folder first."));
+            return;
+        }
+
+        const url = await vscode.window.showInputBox({
+            title: l10n.t("Git Clone"),
+            prompt: l10n.t("Repository URL"),
+            placeHolder: "https://host/org/repository.git",
+            ignoreFocusOut: true,
+            validateInput: value => repoNameFromUrl(value) ? undefined : l10n.t("Type a repository URL")
+        });
+        const name = url ? repoNameFromUrl(url) : undefined;
+        if (!url || !name) {
+            return;
+        }
+
+        const parent = baseFolders.length === 1
+            ? baseFolders[ 0 ]
+            : await vscode.window.showQuickPick(baseFolders, { title: l10n.t("Git Clone"), placeHolder: l10n.t("Select the folder to clone into") });
+        if (!parent) {
+            return;
+        }
+
+        const parentPath = PathUtils.expandHomePath(parent);
+        const target = path.join(parentPath, name);
+        if (fs.existsSync(target)) {
+            vscode.window.showWarningMessage(l10n.t("{0} already exists.", target));
+            return;
+        }
+
+        // the built-in Git extension handles progress, authentication and credential helpers
+        try {
+            await vscode.commands.executeCommand("git.clone", url.trim(), parentPath, { postCloneAction: "none" });
+        } catch (error) {
+            console.error("gitClone - EXCEPTION CAUGHT | git.clone failed for " + url.trim(), error);
+            vscode.window.showErrorMessage(l10n.t("Could not clone {0}.", url.trim()));
+            return;
+        }
+        if (!fs.existsSync(target)) {
+            return; // cancelled, or the Git extension already reported the failure
+        }
+
+        await vscode.commands.executeCommand("lemari.refreshGitProjects");
+        vscode.window.showInformationMessage(l10n.t("Cloned to {0}.", target));
     }
 
     async function editPath(node: ProjectNode) {

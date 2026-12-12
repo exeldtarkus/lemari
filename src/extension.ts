@@ -38,6 +38,7 @@ import { registerWalkthrough } from "./commands/walkthrough";
 import { registerSideBarDecorations } from "./sidebar/decoration";
 import { ProjectNode } from "./sidebar/nodes";
 import { Project } from "./core/project";
+import { trackOpenWindow, whereIsOpen } from "./core/openWindows";
 import { ProjectManagerApiImpl } from "./api/apiImpl";
 
 let locators: Locators;
@@ -69,6 +70,22 @@ export async function activate(context: vscode.ExtensionContext) {
 
     registerWhatsNew();
     allowWslUncHosts();
+    context.subscriptions.push(trackOpenWindow(context.globalState));
+
+    // already open: no "where to open" question; this window just says so, another window gets focused
+    // (`vscode.openFolder` focuses the window that already has the folder)
+    function revealIfOpen(uri: vscode.Uri, projectName: string, profile: string): boolean {
+        const where = whereIsOpen(context.globalState, uri);
+        if (where === "this") {
+            vscode.window.showInformationMessage(l10n.t("\"{0}\" is already open in this window.", projectName));
+        } else if (where === "other") {
+            vscode.commands.executeCommand("vscode.openFolder", uri, { forceProfile: profile, forceNewWindow: true })
+                .then(
+                    () => ({}),  // done
+                    () => vscode.window.showInformationMessage(l10n.t("Could not open the project!")));
+        }
+        return !!where;
+    }
 
     context.subscriptions.push(vscode.commands.registerCommand("_lemari.openFolderWelcome", () => {
         const openFolderCommand = isWindows || isMacOS ? "workbench.action.files.openFolder" : "workbench.action.files.openFileFolder";
@@ -89,6 +106,9 @@ export async function activate(context: vscode.ExtensionContext) {
 
     vscode.commands.registerCommand("_lemari.open", async (projectPath: string, projectName: string, profile: string) => {
         const uri = buildProjectUri(projectPath);
+        if (revealIfOpen(uri, projectName, profile)) {
+            return;
+        }
         // the explicit window choice also answers the "switch active window" confirmation
         const newWindow = await pickOpenInNewWindow(projectName);
         if (newWindow === undefined) {
@@ -444,6 +464,9 @@ export async function activate(context: vscode.ExtensionContext) {
         const pick = await pickProjects(projectStorage, locators, !forceNewWindow, undefined);
         if (!pick || forceNewWindow || pick.button) {
             openPickedProject(pick, forceNewWindow, CommandLocation.CommandPalette);
+            return;
+        }
+        if (revealIfOpen(buildProjectUri(pick.item.rootPath), pick.item.name, pick.item.profile)) {
             return;
         }
         const newWindow = await pickOpenInNewWindow(pick.item.name);
